@@ -44,9 +44,32 @@ let previewRaf = null;
 let lastPointerMoveEvent = null;
 let calendarOffsetCache = { at: 0, value: null };
 
+// このタブが最後に保存した内容。storage.onChanged で自分の保存が戻ってきたとき
+// （エコー）に、再描画せず無視するために使う。
+let lastSavedJson = null;
+
 function scheduleSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => storeApi.saveState(storage, state), 200);
+  saveTimer = setTimeout(() => {
+    lastSavedJson = JSON.stringify(state);
+    storeApi.saveState(storage, state);
+  }, 200);
+}
+
+/**
+ * 別タブで候補や設定が変わったら、このタブにも反映する。
+ * これが無いと、古い状態を持ったままのタブが保存したときに、
+ * 他タブで選んだ候補を上書きして消してしまう。
+ */
+function watchOtherTabs() {
+  if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.onChanged) return;
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes[storeApi.STORAGE_KEY]) return;
+    const { newValue } = changes[storeApi.STORAGE_KEY];
+    if (JSON.stringify(newValue) === lastSavedJson) return; // 自分の保存のエコー
+    state = storeApi.adoptShared(state, newValue);
+    if (panel) panel.render(state, resolveContext());
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -470,6 +493,7 @@ function bootstrap() {
     panel.render(state, resolveContext());
     applyPickModeAttr();
   });
+  watchOtherTabs();
 
   ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick'].forEach((type) => {
     window.addEventListener(type, onCapture, { capture: true });

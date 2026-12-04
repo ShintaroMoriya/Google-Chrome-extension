@@ -158,6 +158,20 @@ function pushRecentRecipient(state, recipient) {
   return setSettings(state, { recentRecipients: [item].concat(rest).slice(0, MAX_RECENT_RECIPIENTS) });
 }
 
+/**
+ * 別タブ（別のGoogleカレンダー）で保存された状態を、このタブに取り込む。
+ * 候補（entries）と設定（settings）はタブ間で共有し、パネルの表示・取得モード・
+ * 位置（panel）はこのタブのものを残す。古いタブが手元の古い状態のまま保存して、
+ * 他タブで選んだ候補を消してしまうのを防ぐため。
+ * @param {object} local このタブの現在の状態
+ * @param {*} incomingRaw storage.onChanged で届いた生データ
+ * @returns {object}
+ */
+function adoptShared(local, incomingRaw) {
+  const incoming = migrate(incomingRaw);
+  return Object.assign({}, incoming, { panel: Object.assign({}, local.panel) });
+}
+
 function createMemoryBackend() {
   let store = {};
   return {
@@ -219,6 +233,7 @@ const api = {
   setSettings,
   setRecipient,
   pushRecentRecipient,
+  adoptShared,
   createMemoryBackend,
   createChromeBackend,
   createStorage,
