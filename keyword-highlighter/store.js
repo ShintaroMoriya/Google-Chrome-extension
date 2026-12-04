@@ -11,6 +11,28 @@ const SCHEMA_VERSION = 1;
 const STORAGE_KEY = 'keywordHighlighter.v1';
 const LEGACY_KEYS = ['keywords', 'enabled'];
 
+// 初回インストール時の初期キーワード。content.js（ページ側）と popup.js の
+// 両方がこの1か所を参照する。以前は popup.js だけが持っていたため、
+// ポップアップを一度開くまでページ上で何も色付けされなかった。
+const DEFAULT_KEYWORDS = [
+  { word: '至急', color: '#FFB3B3' },
+  { word: 'クレーム', color: '#FFB3B3' },
+  { word: '期限', color: '#FFE066' },
+  { word: '見積', color: '#B3E5C9' }
+];
+
+/**
+ * 保存データが一切無い（初回インストール）ときに使う状態。
+ * @returns {object}
+ */
+function initialState() {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    keywords: DEFAULT_KEYWORDS.map((k) => Object.assign({}, k)),
+    enabled: true
+  };
+}
+
 function freshState() {
   return { schemaVersion: SCHEMA_VERSION, keywords: [], enabled: true };
 }
@@ -52,7 +74,8 @@ function fromLegacy(legacy) {
 
 /**
  * 保存済み状態を読み込む。新形式が無ければ旧形式からの引き継ぎを試みる。
- * `isNew` は「保存データが一切無い（初回インストール）」場合だけ true になる。
+ * `isNew` は「保存データが一切無い（初回インストール）」場合だけ true になり、
+ * そのとき `state` は初期キーワード入りの initialState() になる。
  * ユーザーが全キーワードを削除した状態（`keywords: []`）とは区別するため、
  * 呼び出し側はこの `isNew` を見て初期値を適用するかどうかを判断する。
  * @returns {Promise<{state: object, isNew: boolean}>}
@@ -68,7 +91,7 @@ function load() {
         resolve({ state: fromLegacy(result), isNew: false });
         return;
       }
-      resolve({ state: freshState(), isNew: true });
+      resolve({ state: initialState(), isNew: true });
     });
   });
 }
@@ -84,7 +107,7 @@ function save(state) {
   });
 }
 
-const api = { SCHEMA_VERSION, STORAGE_KEY, freshState, migrate, fromLegacy, load, save };
+const api = { SCHEMA_VERSION, STORAGE_KEY, DEFAULT_KEYWORDS, freshState, initialState, migrate, fromLegacy, load, save };
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = api;
 } else {

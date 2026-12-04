@@ -2,13 +2,6 @@
 
 const $ = (sel) => document.querySelector(sel);
 
-const DEFAULT_KEYWORDS = [
-  { word: "至急", color: "#FFB3B3" },
-  { word: "クレーム", color: "#FFB3B3" },
-  { word: "期限", color: "#FFE066" },
-  { word: "見積", color: "#B3E5C9" }
-];
-
 let keywords = [];
 let enabled = true;
 let statusTimer = null;
@@ -81,16 +74,11 @@ $("#enabledToggle").addEventListener("change", (e) => {
 });
 
 KHStore.load().then(({ state, isNew }) => {
-  // 初期セットを適用するのは「保存データが一切無い初回インストール時」だけ。
-  // ユーザーが全キーワードを削除した状態（keywords: []）とは区別する。
-  if (isNew) {
-    keywords = DEFAULT_KEYWORDS.slice();
-    enabled = true;
-    persist();
-  } else {
-    keywords = state.keywords;
-    enabled = state.enabled;
-  }
+  // 初回インストール時は store.js が初期キーワード入りの状態を返す（ページ側と同じ）。
+  // ユーザーが全キーワードを削除した状態（keywords: []）は isNew にならないので戻らない。
+  keywords = state.keywords;
+  enabled = state.enabled;
+  if (isNew) persist();
   $("#enabledToggle").checked = enabled;
   render();
 });
