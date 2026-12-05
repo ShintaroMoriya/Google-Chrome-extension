@@ -9,6 +9,9 @@ const assert = require('assert');
 const path = require('path');
 const { localDateKey, daysUntil } = require(path.join(__dirname, '..', 'date.js'));
 const { SCHEMA_VERSION, freshState, migrate, fromLegacy } = require(path.join(__dirname, '..', 'store.js'));
+const { COLORS, badgeFor } = require(path.join(__dirname, '..', 'badge.js'));
+const fs = require('fs');
+const vm = require('vm');
 
 let passed = 0;
 function test(name, fn) {
@@ -90,9 +93,108 @@ test('fromLegacy: 旧フラットキー(tasks配列)の内容を引き継ぐ（�
   assert.strictEqual(s.tasks[0].title, 'C社提出');
 });
 
+// --- badge.js ---------------------------------------------------------------
+
+// 期限日の文字列をそのまま「今日からの日数」として扱う簡易スタブ
+const fakeDays = (due) => Number(due);
+
+test('badgeFor: 今日・超過があれば赤でその件数', () => {
+  const b = badgeFor([{ due: '0' }, { due: '-2' }, { due: '2' }, { due: '9' }], fakeDays);
+  assert.deepStrictEqual(b, { text: '2', color: COLORS.red });
+});
+
+test('badgeFor: 3日以内だけなら黄でその件数', () => {
+  const b = badgeFor([{ due: '1' }, { due: '3' }, { due: '4' }], fakeDays);
+  assert.deepStrictEqual(b, { text: '2', color: COLORS.yellow });
+});
+
+test('badgeFor: 余裕ありだけなら緑で未完了件数、完了済みは数えない', () => {
+  const b = badgeFor([{ due: '5' }, { due: '0', done: true }], fakeDays);
+  assert.deepStrictEqual(b, { text: '1', color: COLORS.green });
+});
+
+test('badgeFor: 未完了が無ければバッジを消す', () => {
+  assert.deepStrictEqual(badgeFor([{ due: '0', done: true }], fakeDays), { text: '', color: null });
+  assert.deepStrictEqual(badgeFor([], fakeDays), { text: '', color: null });
+});
+
+// --- background.js（サービスワーカーの配線）----------------------------------
+
+function loadBackground({ existingAlarm }) {
+  const calls = { created: [], cleared: [], openPopup: 0 };
+  const listeners = {};
+  const on = (name) => ({ addListener: (fn) => { listeners[name] = fn; } });
+  const chrome = {
+    runtime: { onInstalled: on('installed'), onStartup: on('startup') },
+    alarms: {
+      get: async () => existingAlarm,
+      create: async (name, info) => { calls.created.push({ name, info }); },
+      onAlarm: on('alarm')
+    },
+    notifications: { create() {}, clear: (id) => calls.cleared.push(id), onClicked: on('notificationClicked') },
+    action: {
+      setBadgeText() {}, setBadgeBackgroundColor() {},
+      openPopup: async () => { calls.openPopup++; }
+    },
+    storage: { local: { get: (keys, cb) => (cb ? cb({}) : Promise.resolve({})), set: (v, cb) => (cb ? cb() : Promise.resolve()) }, onChanged: on('storageChanged') }
+  };
+  const dir = path.join(__dirname, '..');
+  const sandbox = { chrome, console, setTimeout, Promise };
+  sandbox.globalThis = sandbox;
+  sandbox.importScripts = (...files) => files.forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), sandbox));
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(dir, 'background.js'), 'utf8'), sandbox);
+  return { calls, listeners };
+}
+
+const flush = () => new Promise((r) => setImmediate(r));
+
+async function asyncTests() {
+  await (async () => {
+    const { calls } = loadBackground({ existingAlarm: undefined });
+    await flush();
+    try {
+      assert.strictEqual(calls.created.length, 1);
+      assert.strictEqual(calls.created[0].name, 'kigen-check');
+      passed++;
+    } catch (e) {
+      console.error(`FAIL: background: 起動時にアラームが消えていれば作り直す\n  ${e.message}`);
+      process.exitCode = 1;
+    }
+  })();
+
+  await (async () => {
+    const { calls } = loadBackground({ existingAlarm: { name: 'kigen-check' } });
+    await flush();
+    try {
+      assert.strictEqual(calls.created.length, 0);
+      passed++;
+    } catch (e) {
+      console.error(`FAIL: background: アラームが残っていれば二重に作らない\n  ${e.message}`);
+      process.exitCode = 1;
+    }
+  })();
+
+  await (async () => {
+    const { calls, listeners } = loadBackground({ existingAlarm: { name: 'kigen-check' } });
+    listeners.notificationClicked('t1-2026-12-05');
+    await flush();
+    try {
+      assert.deepStrictEqual(calls.cleared, ['t1-2026-12-05']);
+      assert.strictEqual(calls.openPopup, 1);
+      passed++;
+    } catch (e) {
+      console.error(`FAIL: background: 通知クリックで通知を閉じて一覧を開く\n  ${e.message}`);
+      process.exitCode = 1;
+    }
+  })();
+}
+
+asyncTests().then(() => {
 console.log(`${passed} 件成功`);
 if (process.exitCode) {
   console.error('一部のテストが失敗しました');
 } else {
   console.log('全テスト成功');
 }
+});
