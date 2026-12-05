@@ -1,15 +1,81 @@
 /* キーワード・ハイライター - コンテンツスクリプト
    ページ内のテキストから登録キーワードを探して色付けします。
-   Gmailのような動的なページにも MutationObserver で追従します。 */
+   Gmailのような動的なページにも MutationObserver で追従します。
+
+   動的ページでは「追加されたノードだけ」を処理する。以前はDOMが少しでも変わるたびに
+   ページ全体を走査し直しており、さらに変化が600ms以上途切れないと一度も色付け
+   されなかった（Gmailのように常に何か更新されるページで顕著）。
+   自分の色付けによるDOM変更は監視を止めて行い、再発火させない。 */
 
 (() => {
   const MARK_CLASS = "kwhl-mark";
+  const QUIET_MS = 300;      // 変化が落ち着いたとみなす時間
+  const MAX_WAIT_MS = 1500;  // 変化が続いても、これ以上は待たずに色付けする
+  const FULL_SCAN_THRESHOLD = 300; // 追加ノードがこれを超えたら全体を走査し直す
+
   let keywords = []; // [{ word, color }]
   let enabled = true;
-  let scanTimer = null;
+  let pending = new Set();
+  let quietTimer = null;
+  let firstPendingAt = 0;
 
   // ---------- ハイライト処理 ----------
+  function shouldSkipElement(el) {
+    if (!el) return true;
+    const tag = el.tagName;
+    return (
+      tag === "SCRIPT" ||
+      tag === "STYLE" ||
+      tag === "NOSCRIPT" ||
+      tag === "TEXTAREA" ||
+      tag === "INPUT" ||
+      el.isContentEditable ||
+      el.classList.contains(MARK_CLASS)
+    );
+  }
+
+  function highlightTextNode(textNode) {
+    if (!textNode.parentNode || shouldSkipElement(textNode.parentElement)) return;
+    const text = textNode.nodeValue;
+    if (!KHMatch.containsAny(text, keywords)) return;
+    const frag = document.createDocumentFragment();
+    for (const seg of KHMatch.splitByKeywords(text, keywords)) {
+      if (!seg.kw) {
+        frag.appendChild(document.createTextNode(seg.text));
+        continue;
+      }
+      const mark = document.createElement("mark");
+      mark.className = MARK_CLASS;
+      mark.style.backgroundColor = seg.kw.color;
+      mark.textContent = seg.text;
+      frag.appendChild(mark);
+    }
+    textNode.parentNode.replaceChild(frag, textNode);
+  }
+
+  function highlightWithin(root) {
+    if (!root) return;
+    if (root.nodeType === Node.TEXT_NODE) {
+      highlightTextNode(root);
+      return;
+    }
+    if (root.nodeType !== Node.ELEMENT_NODE || shouldSkipElement(root)) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (shouldSkipElement(node.parentElement)) return NodeFilter.FILTER_REJECT;
+        return KHMatch.containsAny(node.nodeValue, keywords)
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_REJECT;
+      }
+    });
+    const targets = [];
+    let node;
+    while ((node = walker.nextNode())) targets.push(node);
+    targets.forEach(highlightTextNode);
+  }
+
   function clearHighlights(root = document.body) {
+    if (!root) return;
     root.querySelectorAll(`.${MARK_CLASS}`).forEach((mark) => {
       const parent = mark.parentNode;
       parent.replaceChild(document.createTextNode(mark.textContent), mark);
@@ -17,103 +83,21 @@
     });
   }
 
-  function shouldSkip(node) {
-    const p = node.parentElement;
-    if (!p) return true;
-    const tag = p.tagName;
-    return (
-      tag === "SCRIPT" ||
-      tag === "STYLE" ||
-      tag === "NOSCRIPT" ||
-      tag === "TEXTAREA" ||
-      tag === "INPUT" ||
-      p.isContentEditable ||
-      p.classList.contains(MARK_CLASS)
-    );
-  }
-
-  function highlight(root = document.body) {
-    if (!enabled || keywords.length === 0 || !root) return;
-
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-      acceptNode(node) {
-        if (shouldSkip(node)) return NodeFilter.FILTER_REJECT;
-        if (!node.nodeValue || !node.nodeValue.trim()) {
-          return NodeFilter.FILTER_REJECT;
-        }
-        return NodeFilter.FILTER_ACCEPT;
-      }
-    });
-
-    const targets = [];
-    let node;
-    while ((node = walker.nextNode())) {
-      for (const kw of keywords) {
-        if (kw.word && node.nodeValue.includes(kw.word)) {
-          targets.push(node);
-          break;
-        }
-      }
-    }
-
-    for (const textNode of targets) {
-      let text = textNode.nodeValue;
-      const frag = document.createDocumentFragment();
-      let cursor = 0;
-
-      while (cursor < text.length) {
-        // 最も手前で見つかるキーワードを探す
-        let best = null;
-        for (const kw of keywords) {
-          if (!kw.word) continue;
-          const idx = text.indexOf(kw.word, cursor);
-          if (idx !== -1 && (best === null || idx < best.idx)) {
-            best = { idx, kw };
-          }
-        }
-        if (!best) {
-          frag.appendChild(document.createTextNode(text.slice(cursor)));
-          break;
-        }
-        if (best.idx > cursor) {
-          frag.appendChild(
-            document.createTextNode(text.slice(cursor, best.idx))
-          );
-        }
-        const mark = document.createElement("mark");
-        mark.className = MARK_CLASS;
-        mark.style.backgroundColor = best.kw.color;
-        mark.textContent = best.kw.word;
-        frag.appendChild(mark);
-        cursor = best.idx + best.kw.word.length;
-      }
-
-      textNode.parentNode.replaceChild(frag, textNode);
-    }
-  }
-
-  // 連続更新をまとめて処理（Gmail対策）
-  function scheduleScan() {
-    clearTimeout(scanTimer);
-    scanTimer = setTimeout(() => highlight(document.body), 600);
-  }
-
   // ---------- 動的ページへの追従 ----------
+  function collect(mutations) {
+    for (const m of mutations) {
+      for (const n of m.addedNodes) pending.add(n);
+    }
+  }
+
   const observer = new MutationObserver((mutations) => {
     if (!enabled || keywords.length === 0) return;
-    for (const m of mutations) {
-      // 自分のハイライト挿入で再発火しないように
-      if (
-        m.target.classList &&
-        m.target.classList.contains(MARK_CLASS)
-      ) {
-        continue;
-      }
-      if (m.addedNodes.length > 0) {
-        scheduleScan();
-        return;
-      }
-    }
+    collect(mutations);
+    if (pending.size === 0) return;
+    if (!firstPendingAt) firstPendingAt = Date.now();
+    clearTimeout(quietTimer);
+    const waited = Date.now() - firstPendingAt;
+    quietTimer = setTimeout(flushPending, Math.max(0, Math.min(QUIET_MS, MAX_WAIT_MS - waited)));
   });
 
   function startObserver() {
@@ -122,13 +106,51 @@
     }
   }
 
+  // 自分の色付けでDOMを書き換えている間は監視を止め、再発火させない。
+  function withObserverPaused(fn) {
+    collect(observer.takeRecords()); // 止める前に届いていたページ側の変化は取りこぼさない
+    observer.disconnect();
+    try {
+      fn();
+    } finally {
+      startObserver();
+    }
+  }
+
+  function flushPending() {
+    clearTimeout(quietTimer);
+    quietTimer = null;
+    firstPendingAt = 0;
+    const nodes = pending;
+    pending = new Set();
+    if (!enabled || keywords.length === 0) return;
+    withObserverPaused(() => {
+      if (nodes.size > FULL_SCAN_THRESHOLD) {
+        highlightWithin(document.body);
+        return;
+      }
+      for (const n of nodes) {
+        if (n.isConnected) highlightWithin(n);
+      }
+    });
+    // 一時停止中に集めた変化が残っていれば続けて処理する
+    if (pending.size > 0) {
+      firstPendingAt = Date.now();
+      quietTimer = setTimeout(flushPending, QUIET_MS);
+    }
+  }
+
   // ---------- 設定の読み込みと反映 ----------
   function loadAndRun() {
     KHStore.load().then(({ state }) => {
       keywords = state.keywords;
       enabled = state.enabled;
-      clearHighlights();
-      if (enabled) highlight(document.body);
+      pending.clear();
+      withObserverPaused(() => {
+        clearHighlights();
+        if (enabled) highlightWithin(document.body);
+      });
+      pending.clear();
     });
   }
 
@@ -138,6 +160,6 @@
   });
 
   // ---------- 起動 ----------
-  loadAndRun();
   startObserver();
+  loadAndRun();
 })();
