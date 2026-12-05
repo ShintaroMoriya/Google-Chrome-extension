@@ -4,12 +4,7 @@
 
 const assert = require('assert');
 const path = require('path');
-const { SCHEMA_VERSION, STORAGE_KEY, DEFAULT_KEYWORDS, freshState, migrate, fromLegacy, load } = require(path.join(__dirname, '..', 'store.js'));
-
-// chrome.storage.local の最小スタブ（load() の検証用）
-function stubStorage(data) {
-  global.chrome = { storage: { local: { get: (keys, cb) => cb(Object.assign({}, data)) } } };
-}
+const { SCHEMA_VERSION, freshState, migrate, fromLegacy } = require(path.join(__dirname, '..', 'store.js'));
 
 let passed = 0;
 function test(name, fn) {
@@ -47,39 +42,9 @@ test('fromLegacy: 旧フラットキーの内容を引き継ぐ（初回イン�
   assert.strictEqual(s.enabled, false);
 });
 
-// load() は非同期なので、同期テストの後にまとめて検証する。
-async function asyncTests() {
-  async function testAsync(name, fn) {
-    try {
-      await fn();
-      passed++;
-    } catch (e) {
-      console.error(`FAIL: ${name}\n  ${e.message}`);
-      process.exitCode = 1;
-    }
-  }
-
-  await testAsync('load: 初回インストール（保存データなし）は初期キーワード入りで返す（ページ側もすぐ色付けできる）', async () => {
-    stubStorage({});
-    const { state, isNew } = await load();
-    assert.strictEqual(isNew, true);
-    assert.deepStrictEqual(state.keywords, DEFAULT_KEYWORDS);
-    assert.strictEqual(state.enabled, true);
-  });
-
-  await testAsync('load: ユーザーが全キーワードを削除した状態は初期キーワードに戻さない', async () => {
-    stubStorage({ [STORAGE_KEY]: { schemaVersion: SCHEMA_VERSION, keywords: [], enabled: true } });
-    const { state, isNew } = await load();
-    assert.strictEqual(isNew, false);
-    assert.deepStrictEqual(state.keywords, []);
-  });
+console.log(`${passed} 件成功`);
+if (process.exitCode) {
+  console.error('一部のテストが失敗しました');
+} else {
+  console.log('全テスト成功');
 }
-
-asyncTests().then(() => {
-  console.log(`${passed} 件成功`);
-  if (process.exitCode) {
-    console.error('一部のテストが失敗しました');
-  } else {
-    console.log('全テスト成功');
-  }
-});

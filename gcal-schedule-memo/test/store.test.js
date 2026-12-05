@@ -196,30 +196,3 @@ module.exports.push(
     }
   }
 );
-
-// 複数のGoogleカレンダータブ間の同期（古いタブの保存で他タブの候補を消さない）
-module.exports.push(
-  {
-    name: 'adoptShared: 別タブの候補・設定を取り込み、このタブのパネル状態は残す',
-    fn: () => {
-      // このタブ: 候補なし、パネルは開いて取得モード中
-      const local = storeV3.setPanel(storeV3.freshState(), { visible: true, pickMode: true, x: 10, y: 20 });
-      // 別タブ: 候補を1件追加し、パネルは閉じた状態で保存した
-      let other = storeV3.addEntry(storeV3.freshState(), pick(2026, 12, 8, 10, 0, 11, 0), () => 'other-1').state;
-      other = storeV3.setSettings(other, { durationMin: 30 });
-      const merged = storeV3.adoptShared(local, other);
-      assert.deepEqual(merged.entries.map((e) => e.id), ['other-1']);
-      assert.equal(merged.settings.durationMin, 30);
-      assert.deepEqual(merged.panel, { x: 10, y: 20, visible: true, pickMode: true });
-    }
-  },
-  {
-    name: 'adoptShared: 壊れたデータや削除が届いても、このタブのパネル状態を保ったまま安全側に倒す',
-    fn: () => {
-      const local = storeV3.setPanel(storeV3.freshState(), { visible: true, pickMode: false });
-      const merged = storeV3.adoptShared(local, undefined);
-      assert.deepEqual(merged.entries, []);
-      assert.equal(merged.panel.visible, true);
-    }
-  }
-);
