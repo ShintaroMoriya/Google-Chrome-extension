@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "地域ダッシュボード",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "description": "住所を選ぶと、最寄り駅・通勤時間・周辺施設・天気/大気質をまとめて表示し、複数の地点や現在地と比較表で並べます。",
+  "permissions": ["storage", "contextMenus"],
+  "host_permissions": [
+    "https://msearch.gsi.go.jp/*",
+    "https://mreversegeocoder.gsi.go.jp/*",
+    "https://api.openpoiapi.com/*",
+    "https://mapstools.googleapis.com/*"
+  ],
+  "action": {
+    "default_title": "地域ダッシュボードを開く",
+    "default_icon": { "16": "icons/icon-16.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" }
+  },
+  "background": { "service_worker": "background.js" },
+  "options_page": "options.html",
+  "icons": { "16": "icons/icon-16.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" }
+}

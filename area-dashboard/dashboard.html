@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>地域ダッシュボード</title>
+  <link rel="stylesheet" href="src/dashboard.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>地域ダッシュボード</h1>
+      <p class="sub">住所を入れると、その地域の暮らしやすさを並べて比べられます</p>
+    </div>
+    <div class="top-actions">
+      <span id="key-status" class="pill"></span>
+      <a id="open-options" class="btn ghost" href="options.html" target="_blank">設定</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="card add" aria-label="地点を追加">
+      <form id="add-form" class="add-row">
+        <input id="add-input" type="text" autocomplete="off" maxlength="100"
+          placeholder="例: 川崎市宮前区宮前平2丁目 / 世田谷区 / 横浜市青葉区" aria-label="住所または市区町村名">
+        <button type="submit" class="btn primary">追加</button>
+        <button type="button" id="add-current" class="btn">現在地を追加</button>
+        <span id="counter" class="counter" aria-live="polite"></span>
+      </form>
+      <p class="hint">Webページ上の住所を選んで右クリック →「地域ダッシュボードで見る」でも追加できます。</p>
+
+      <details class="conditions">
+        <summary>比較の条件</summary>
+        <form id="settings-form" class="settings-row">
+          <label>通勤先 <input id="set-commute" type="text" maxlength="100" placeholder="東京駅"></label>
+          <label>手段
+            <select id="set-mode">
+              <option value="TRANSIT">公共交通</option>
+              <option value="DRIVE">車</option>
+              <option value="WALK">徒歩</option>
+            </select>
+          </label>
+          <label>施設を数える範囲
+            <select id="set-radius">
+              <option value="500">半径500m（徒歩約6分）</option>
+              <option value="800">半径800m（徒歩10分）</option>
+              <option value="1200">半径1.2km（徒歩15分）</option>
+            </select>
+          </label>
+          <label>Googleで周辺を聞く <input id="set-nearby" type="text" maxlength="40" placeholder="スーパー"></label>
+          <button type="submit" class="btn">条件を反映して取り直す</button>
+        </form>
+      </details>
+    </section>
+
+    <section id="empty" class="card empty" hidden>
+      <p>まだ地点がありません。住所か市区町村名を入れて「追加」を押してください。最大5地点まで並べられます。</p>
+    </section>
+
+    <section id="cards" class="cards" aria-label="地点ごとのダッシュボード"></section>
+
+    <section id="compare" class="card compare" hidden aria-label="比較表">
+      <div class="compare-head">
+        <h2>比較表</h2>
+        <div class="compare-actions">
+          <button type="button" id="copy-tsv" class="btn">表をコピー（スプレッドシート用）</button>
+          <button type="button" id="clear-all" class="btn danger-soft">すべて消去</button>
+        </div>
+      </div>
+      <div class="table-wrap"><table id="compare-table"></table></div>
+      <p class="legend"><span class="best-swatch"></span>その行で最も良い値　<span class="badge low">要確認</span> 取り切れていない値</p>
+    </section>
+  </main>
+
+  <footer class="foot" id="foot"></footer>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="src/geo.js"></script>
+  <script src="src/maps.js"></script>
+  <script src="src/poi.js"></script>
+  <script src="src/client.js"></script>
+  <script src="src/store.js"></script>
+  <script src="src/compare.js"></script>
+  <script src="src/dashboard.js"></script>
+</body>
+</html>

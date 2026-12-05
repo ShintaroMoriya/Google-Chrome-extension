@@ -13,6 +13,7 @@
 | [`kigen-alert/`](./kigen-alert) | 見積・提出・フォローの期限をアイコンバッジの色と数字で知らせる期限アラート | 導入済み（購入済みテンプレート） | - |
 | [`keyword-highlighter/`](./keyword-highlighter) | 登録したキーワードをページ上で自動的に色付けするハイライター | 導入済み（購入済みテンプレート） | - |
 | [`task-briefly/`](./task-briefly) | 長い依頼文を担当者・期限・短い作業に整理し、コピーできる仕事向けタスク要約ツール | 開発中（ローカル要約・スモークテスト済み） | [README](./task-briefly/README.md) |
+| [`area-dashboard/`](./area-dashboard) | **地域ダッシュボード**（v0.1.0）。住所を選ぶと最寄り駅・通勤時間・徒歩圏の施設数・天気/大気質・Googleマップの周辺まとめを表示し、ほかの市区町村や現在地と比較表で並べる。Google Maps Experience agent tools / OpenPOI / 国土地理院を使用 | 開発中（試作。単体テスト済み、実機確認待ち） | [README](./area-dashboard/README.md) |
 
 ## 新しい拡張機能を追加するとき
 
@@ -40,3 +41,4 @@
 | API | 用途 | 組み込み手順 |
 | :--- | :--- | :--- |
 | [OpenPOI API](https://docs.openpoiapi.com) | 日本全国の施設（店舗・医療・教育など約337万件）をキーワード・位置で検索。無料・APIキー不要 | [`docs/openpoi-api.md`](./docs/openpoi-api.md) |
+| Google Maps Experience agent tools（REST） | 周辺検索のAIまとめ・天気/大気質・経路の所要時間。APIキー必要、Essentialsは各SKU月1万回まで無料 | [`area-dashboard/src/maps.js`](./area-dashboard/src/maps.js) |
