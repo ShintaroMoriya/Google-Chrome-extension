@@ -18,6 +18,29 @@ function showStatus(message) {
   statusTimer = setTimeout(() => { el.textContent = ""; }, 2200);
 }
 
+// 破壊的操作は2度押し。1回目で赤く変化して確認の文言に変わり、
+// 3秒操作が無ければ自動的に元へ戻る。2回目で onConfirm を実行する。
+function confirmTwice(el, armedText, onConfirm) {
+  const disarm = () => {
+    clearTimeout(Number(el.dataset.armTimer));
+    el.textContent = el.dataset.armOriginal;
+    el.classList.remove("danger-armed");
+    delete el.dataset.armed;
+    delete el.dataset.armTimer;
+    delete el.dataset.armOriginal;
+  };
+  if (el.dataset.armed === "1") {
+    disarm();
+    onConfirm();
+    return;
+  }
+  el.dataset.armed = "1";
+  el.dataset.armOriginal = el.textContent;
+  el.classList.add("danger-armed");
+  el.textContent = armedText;
+  el.dataset.armTimer = String(setTimeout(disarm, 3000));
+}
+
 function persist() {
   KAStore.save({ schemaVersion: KAStore.SCHEMA_VERSION, tasks });
 }
@@ -80,9 +103,11 @@ function render() {
 
   list.querySelectorAll(".t-del").forEach((btn) => {
     btn.addEventListener("click", () => {
-      tasks = tasks.filter((t) => t.id !== btn.dataset.id);
-      persist();
-      render();
+      confirmTwice(btn, "削除?", () => {
+        tasks = tasks.filter((t) => t.id !== btn.dataset.id);
+        persist();
+        render();
+      });
     });
   });
 }
@@ -113,32 +138,13 @@ $("#taskTitle").addEventListener("keydown", (e) => {
   if (e.key === "Enter") $("#addBtn").click();
 });
 
-// 破壊的操作は2度押し（1回目で赤く変化し「もう一度押すと片付ける」に変わる。
-// 3秒操作が無ければ自動的に元へ戻る）。
-let clearArmed = false;
-let clearArmedTimer = null;
 const clearBtn = $("#clearDoneBtn");
-const CLEAR_BTN_DEFAULT_TEXT = clearBtn.textContent;
-
 clearBtn.addEventListener("click", () => {
-  if (!clearArmed) {
-    clearArmed = true;
-    clearBtn.classList.add("danger-armed");
-    clearBtn.textContent = "もう一度押すと片付けます";
-    clearArmedTimer = setTimeout(() => {
-      clearArmed = false;
-      clearBtn.classList.remove("danger-armed");
-      clearBtn.textContent = CLEAR_BTN_DEFAULT_TEXT;
-    }, 3000);
-    return;
-  }
-  clearTimeout(clearArmedTimer);
-  clearArmed = false;
-  clearBtn.classList.remove("danger-armed");
-  clearBtn.textContent = CLEAR_BTN_DEFAULT_TEXT;
-  tasks = tasks.filter((t) => !t.done);
-  persist();
-  render();
+  confirmTwice(clearBtn, "もう一度押すと片付けます", () => {
+    tasks = tasks.filter((t) => !t.done);
+    persist();
+    render();
+  });
 });
 
 // 初期表示：日付欄は今日をデフォルトに

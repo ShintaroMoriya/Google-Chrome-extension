@@ -1,0 +1,34 @@
+# すべての拡張機能の単体テストと manifest チェックを、push と PR のたびに実行する。
+# 各拡張機能は依存ゼロ（Node標準だけ）なので npm install は不要。
+# E2E（gcal-schedule-memo/test/e2e、Playwright）はここでは実行しない。
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: manifest チェック（参照ファイルの存在）
+        run: node .github/scripts/check-manifests.js
+      - name: 日程アシスト（gcal-schedule-memo）
+        run: node gcal-schedule-memo/test/run.js
+      - name: セールスデスク（sales-desk）
+        run: node sales-desk/test/run.js
+      - name: 期限みえるくん（kigen-alert）
+        run: node kigen-alert/test/run.js
+      - name: キーワード・ハイライター（keyword-highlighter）
+        run: node keyword-highlighter/test/run.js
+      - name: 仕事ほどき（task-briefly）
+        run: node task-briefly/parser-smoke.test.js

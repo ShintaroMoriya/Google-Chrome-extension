@@ -19,6 +19,29 @@ function showStatus(message) {
   statusTimer = setTimeout(() => { el.textContent = ""; }, 2200);
 }
 
+// 破壊的操作は2度押し。1回目で赤く変化して確認の文言に変わり、
+// 3秒操作が無ければ自動的に元へ戻る。2回目で onConfirm を実行する。
+function confirmTwice(el, armedText, onConfirm) {
+  const disarm = () => {
+    clearTimeout(Number(el.dataset.armTimer));
+    el.textContent = el.dataset.armOriginal;
+    el.classList.remove("danger-armed");
+    delete el.dataset.armed;
+    delete el.dataset.armTimer;
+    delete el.dataset.armOriginal;
+  };
+  if (el.dataset.armed === "1") {
+    disarm();
+    onConfirm();
+    return;
+  }
+  el.dataset.armed = "1";
+  el.dataset.armOriginal = el.textContent;
+  el.classList.add("danger-armed");
+  el.textContent = armedText;
+  el.dataset.armTimer = String(setTimeout(disarm, 3000));
+}
+
 function persist() {
   KHStore.save({ schemaVersion: KHStore.SCHEMA_VERSION, keywords, enabled });
 }
@@ -40,9 +63,11 @@ function render() {
 
   list.querySelectorAll(".kw-del").forEach((btn) => {
     btn.addEventListener("click", () => {
-      keywords.splice(Number(btn.dataset.i), 1);
-      persist();
-      render();
+      confirmTwice(btn, "削除?", () => {
+        keywords.splice(Number(btn.dataset.i), 1);
+        persist();
+        render();
+      });
     });
   });
 }

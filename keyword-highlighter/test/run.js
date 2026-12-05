@@ -5,6 +5,8 @@
 const assert = require('assert');
 const path = require('path');
 const { SCHEMA_VERSION, STORAGE_KEY, DEFAULT_KEYWORDS, freshState, migrate, fromLegacy, load } = require(path.join(__dirname, '..', 'store.js'));
+const { containsAny, splitByKeywords } = require(path.join(__dirname, '..', 'match.js'));
+const contentTests = require('./content.test.js');
 
 // chrome.storage.local の最小スタブ（load() の検証用）
 function stubStorage(data) {
@@ -47,6 +49,33 @@ test('fromLegacy: 旧フラットキーの内容を引き継ぐ（初回イン�
   assert.strictEqual(s.enabled, false);
 });
 
+// --- match.js ---------------------------------------------------------------
+
+const join = (segs) => segs.map((s) => (s.kw ? `[${s.text}]` : s.text)).join('');
+
+test('splitByKeywords: 当たった語を順に切り出し、元の文字列を失わない', () => {
+  const kws = [{ word: '至急', color: '#f00' }, { word: '見積', color: '#0f0' }];
+  const segs = splitByKeywords('至急：A社見積と見積書', kws);
+  assert.strictEqual(join(segs), '[至急]：A社[見積]と[見積]書');
+  assert.strictEqual(segs.map((s) => s.text).join(''), '至急：A社見積と見積書');
+});
+
+test('splitByKeywords: 同じ位置から当たる語は長いほうを優先する（登録順によらない）', () => {
+  assert.strictEqual(join(splitByKeywords('期限切れです', [{ word: '期限' }, { word: '期限切れ' }])), '[期限切れ]です');
+  assert.strictEqual(join(splitByKeywords('期限切れです', [{ word: '期限切れ' }, { word: '期限' }])), '[期限切れ]です');
+});
+
+test('splitByKeywords: 空の語・キーワードなしでも落ちない', () => {
+  assert.strictEqual(join(splitByKeywords('abc', [{ word: '' }, null])), 'abc');
+  assert.strictEqual(join(splitByKeywords('abc', [])), 'abc');
+});
+
+test('containsAny: どれか1つでも含むか', () => {
+  assert.strictEqual(containsAny('A社クレーム', [{ word: '至急' }, { word: 'クレーム' }]), true);
+  assert.strictEqual(containsAny('通常の連絡', [{ word: '至急' }]), false);
+  assert.strictEqual(containsAny('', [{ word: '至急' }]), false);
+});
+
 // load() は非同期なので、同期テストの後にまとめて検証する。
 async function asyncTests() {
   async function testAsync(name, fn) {
@@ -73,6 +102,8 @@ async function asyncTests() {
     assert.strictEqual(isNew, false);
     assert.deepStrictEqual(state.keywords, []);
   });
+
+  await contentTests(testAsync);
 }
 
 asyncTests().then(() => {

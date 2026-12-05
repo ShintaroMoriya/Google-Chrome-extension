@@ -34,8 +34,37 @@ function escapeHtml(s) {
   }[c]));
 }
 
+// 直近に自分が保存した内容。storage.onChanged は自分の保存でも発火するため、
+// 自分の書き込みのエコーと、別ウィンドウのパネルによる変更を見分けるのに使う。
+let lastSavedJson = null;
+
 function persist() {
-  SDStore.save({ links, templates, memo: $("#memoArea").value, todos });
+  const state = { links, templates, memo: $("#memoArea").value, todos };
+  lastSavedJson = JSON.stringify(SDStore.toDoc(state));
+  SDStore.save(state);
+}
+
+// 破壊的操作は2度押し。1回目で赤く変化して確認の文言に変わり、
+// 3秒操作が無ければ自動的に元へ戻る。2回目で onConfirm を実行する。
+function confirmTwice(el, armedText, onConfirm) {
+  const disarm = () => {
+    clearTimeout(Number(el.dataset.armTimer));
+    el.textContent = el.dataset.armOriginal;
+    el.classList.remove("danger-armed");
+    delete el.dataset.armed;
+    delete el.dataset.armTimer;
+    delete el.dataset.armOriginal;
+  };
+  if (el.dataset.armed === "1") {
+    disarm();
+    onConfirm();
+    return;
+  }
+  el.dataset.armed = "1";
+  el.dataset.armOriginal = el.textContent;
+  el.classList.add("danger-armed");
+  el.textContent = armedText;
+  el.dataset.armTimer = String(setTimeout(disarm, 3000));
 }
 
 let statusTimer = null;
@@ -77,12 +106,20 @@ function renderLinks() {
       `<span class="del" data-i="${i}" title="削除">✕</span>`;
     card.addEventListener("click", (e) => {
       if (e.target.classList.contains("del")) {
-        links.splice(Number(e.target.dataset.i), 1);
-        persist();
-        renderLinks();
+        confirmTwice(e.target, "削除?", () => {
+          links.splice(Number(e.target.dataset.i), 1);
+          persist();
+          renderLinks();
+        });
         return;
       }
-      chrome.tabs.create({ url: link.url });
+      // 以前に「https://」なしで登録されたリンクもここで補って開く。
+      const normalized = SDStore.normalizeUrl(link.url);
+      if (!normalized.ok) {
+        showStatus("#linkStatus", `「${link.name}」のURLを開けません：${normalized.reason}`);
+        return;
+      }
+      chrome.tabs.create({ url: normalized.url });
     });
     grid.appendChild(card);
   });
@@ -95,11 +132,12 @@ $("#addLinkBtn").addEventListener("click", () => {
     showStatus("#linkStatus", "表示名を入力してください");
     return;
   }
-  if (!url) {
-    showStatus("#linkStatus", "URLを入力してください");
+  const normalized = SDStore.normalizeUrl(url);
+  if (!normalized.ok) {
+    showStatus("#linkStatus", normalized.reason);
     return;
   }
-  links.push({ name, url, emoji: "🔗" });
+  links.push({ name, url: normalized.url, emoji: "🔗" });
   persist();
   $("#newLinkName").value = "";
   $("#newLinkUrl").value = "";
@@ -172,9 +210,11 @@ function renderTemplates() {
 
   list.querySelectorAll(".btn-del").forEach((btn) => {
     btn.addEventListener("click", () => {
-      templates.splice(Number(btn.dataset.i), 1);
-      persist();
-      renderTemplates();
+      confirmTwice(btn, "もう一度で削除", () => {
+        templates.splice(Number(btn.dataset.i), 1);
+        persist();
+        renderTemplates();
+      });
     });
   });
 }
@@ -258,43 +298,41 @@ $("#newTodoText").addEventListener("keydown", (e) => {
   if (e.key === "Enter") addTodo();
 });
 
-// 破壊的操作は2度押し（1回目で赤く変化し「もう一度押すと片付ける」に変わる。
-// 3秒操作が無ければ自動的に元へ戻る）。
-let clearArmed = false;
-let clearArmedTimer = null;
 const clearDoneBtn = $("#clearDoneBtn");
-const CLEAR_DONE_DEFAULT_TEXT = clearDoneBtn.textContent;
-
 clearDoneBtn.addEventListener("click", () => {
-  if (!clearArmed) {
-    clearArmed = true;
-    clearDoneBtn.classList.add("danger-armed");
-    clearDoneBtn.textContent = "もう一度押すと片付けます";
-    clearArmedTimer = setTimeout(() => {
-      clearArmed = false;
-      clearDoneBtn.classList.remove("danger-armed");
-      clearDoneBtn.textContent = CLEAR_DONE_DEFAULT_TEXT;
-    }, 3000);
-    return;
-  }
-  clearTimeout(clearArmedTimer);
-  clearArmed = false;
-  clearDoneBtn.classList.remove("danger-armed");
-  clearDoneBtn.textContent = CLEAR_DONE_DEFAULT_TEXT;
-  todos = todos.filter((t) => !t.done);
-  persist();
-  renderTodos();
+  confirmTwice(clearDoneBtn, "もう一度押すと片付けます", () => {
+    todos = todos.filter((t) => !t.done);
+    persist();
+    renderTodos();
+  });
 });
 
-// ---------- 起動時ロード ----------
-SDStore.load().then((data) => {
+// ---------- 状態の反映 ----------
+function applyState(data, { replaceMemo }) {
   // 「未保存（undefined）」の場合だけ初期セットを使う。ユーザーが全削除した
   // 結果（空配列）まで初期セットへ戻してしまわないようにする。
   links = data.links === undefined ? DEFAULT_LINKS.slice() : data.links;
   templates = data.templates === undefined ? DEFAULT_TEMPLATES.slice() : data.templates;
   todos = data.todos || [];
-  $("#memoArea").value = data.memo || "";
+  if (replaceMemo) $("#memoArea").value = data.memo || "";
   renderLinks();
   renderTemplates();
   renderTodos();
+}
+
+// ---------- 起動時ロード ----------
+SDStore.load().then((data) => applyState(data, { replaceMemo: true }));
+
+// ---------- 別ウィンドウのパネルとの同期 ----------
+// サイドパネルはウィンドウごとに開く。別ウィンドウで追加・チェックされた内容を
+// 取り込まないと、こちらの古い画面のまま保存したときに相手の変更を消してしまう。
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local" || !changes[SDStore.STORAGE_KEY]) return;
+  const next = changes[SDStore.STORAGE_KEY].newValue;
+  if (next === undefined || JSON.stringify(next) === lastSavedJson) return; // 自分の保存のエコー
+  const memoArea = $("#memoArea");
+  // メモを入力中（保存待ち or カーソルがある）なら、打っている文字を消さない。
+  const keepLocalMemo = memoTimer !== null || document.activeElement === memoArea;
+  const merged = SDStore.adoptRemote(next, { memo: memoArea.value }, { keepLocalMemo });
+  applyState(merged, { replaceMemo: !keepLocalMemo });
 });
