@@ -100,6 +100,14 @@ body {
 }
 .launch-card:hover .del { display: block; }
 .launch-card .del:hover { color: var(--accent); }
+/* 削除の確認中（2度押しの1回目）。ホバーが外れても見えるようにする */
+.launch-card .del.danger-armed {
+  display: block;
+  background: #d93025;
+  color: #fff;
+  border-radius: 4px;
+  padding: 0 4px;
+}
 
 /* ===== テンプレ ===== */
 .replace-bar {
@@ -153,6 +161,7 @@ body {
   cursor: pointer;
 }
 .btn-del:hover { color: var(--accent); border-color: var(--accent); }
+.btn-del.danger-armed { background: #d93025; border-color: #d93025; color: #fff; }
 
 /* ===== メモ ===== */
 #memoArea {

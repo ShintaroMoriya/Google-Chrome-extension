@@ -73,17 +73,86 @@ function load() {
 }
 
 /**
+ * 保存するドキュメントの形を1か所で決める。save() と「自分が書いた変更か」の
+ * 判定（sidepanel.js のエコー除け）が同じ形を使うため、純粋関数に切り出している。
+ * @param {object} state
+ * @returns {object}
+ */
+function toDoc(state) {
+  return Object.assign({ schemaVersion: SCHEMA_VERSION }, state);
+}
+
+/**
  * 状態を保存する。
  * @param {object} state
  * @returns {Promise<void>}
  */
 function save(state) {
   return new Promise((resolve) => {
-    chrome.storage.local.set({ [STORAGE_KEY]: Object.assign({ schemaVersion: SCHEMA_VERSION }, state) }, resolve);
+    chrome.storage.local.set({ [STORAGE_KEY]: toDoc(state) }, resolve);
   });
 }
 
-const api = { SCHEMA_VERSION, STORAGE_KEY, freshState, migrate, fromLegacy, load, save };
+const ALLOWED_SCHEMES = ['http:', 'https:'];
+
+/**
+ * ランチャーに登録するURLを開ける形に整える。
+ * 「mail.google.com」のようにスキームを省いて登録すると、chrome.tabs.create が
+ * 拡張機能内の相対パスとして解釈し、壊れたページが開いていた。
+ * スキームが無ければ https:// を補い、http/https 以外（javascript: など）は弾く。
+ * @param {string} input
+ * @returns {{ok: true, url: string} | {ok: false, reason: string}}
+ */
+function normalizeUrl(input) {
+  const raw = String(input == null ? '' : input).trim();
+  if (!raw) return { ok: false, reason: 'URLを入力してください' };
+  let candidate = raw;
+  if (raw.startsWith('//')) {
+    candidate = 'https:' + raw;
+  } else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
+    // 「javascript:」「mailto:」のような // を伴わないスキームは補完せずに弾く。
+    // 「localhost:3000」「example.com:8080」はホスト名＋ポートなので補完対象。
+    const m = raw.match(/^([a-z][a-z0-9+.-]*):/i);
+    if (m && !/^\d/.test(raw.slice(m[0].length))) {
+      return { ok: false, reason: 'http:// か https:// で始まるURLを入力してください' };
+    }
+    candidate = 'https://' + raw;
+  }
+  let parsed;
+  try {
+    parsed = new URL(candidate);
+  } catch (_) {
+    return { ok: false, reason: 'URLの形式が正しくありません' };
+  }
+  if (!ALLOWED_SCHEMES.includes(parsed.protocol)) {
+    return { ok: false, reason: 'http:// か https:// で始まるURLを入力してください' };
+  }
+  if (!parsed.hostname) return { ok: false, reason: 'URLの形式が正しくありません' };
+  return { ok: true, url: parsed.href };
+}
+
+/**
+ * 別ウィンドウのサイドパネルが保存した内容を、このパネルの状態へ取り込む。
+ * サイドパネルはウィンドウごとに開くため、取り込まないと古い画面のまま保存して
+ * 相手の追加・チェックを上書きで消してしまう。
+ * メモは「このパネルで入力中（未保存の変更あり）」のときだけ手元を優先する。
+ * @param {*} remoteRaw storage に保存されていた生データ
+ * @param {{memo: string}} local このパネルの現在値
+ * @param {{keepLocalMemo: boolean}} opts
+ * @returns {object} 取り込み後の状態（links/templates は未保存なら undefined のまま）
+ */
+function adoptRemote(remoteRaw, local, opts) {
+  const remote = migrate(remoteRaw);
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    links: remote.links,
+    templates: remote.templates,
+    todos: remote.todos,
+    memo: opts && opts.keepLocalMemo ? local.memo : remote.memo
+  };
+}
+
+const api = { SCHEMA_VERSION, STORAGE_KEY, freshState, migrate, fromLegacy, toDoc, normalizeUrl, adoptRemote, load, save };
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = api;
 } else {
